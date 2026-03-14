@@ -1,0 +1,10 @@
+workspace:
+  id: 700d22b3-8e86-4f05-82bd-968c9f2145c8
+cloudResources:
+  collections:
+    ../postman/collections/[Baseline] payment-refund-api: 48828008-d6c6a646-2e43-4374-a79b-f9061d05099d
+    ../postman/collections/[Smoke] payment-refund-api: 48828008-34a1b80a-072c-4a2a-a974-1e25a3f7d97e
+    ../postman/collections/[Contract] payment-refund-api: 48828008-35b950b0-12d0-49b1-af3d-f676ccbd8534
+localResources:
+  specs:
+    - ../index.yaml
