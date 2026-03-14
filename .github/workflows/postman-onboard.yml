@@ -1,0 +1,32 @@
+name: Postman API Onboarding — Payment Refund Service
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  variables: write
+
+jobs:
+  onboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Onboard to Postman
+        uses: postman-cs/postman-api-onboarding-action@v0
+        with:
+          project-name: payment-refund-api
+          domain: payments
+          domain-code: PAY
+          requester-email: honeymir805@gmail.com
+          spec-url: https://raw.githubusercontent.com/abdulmir718/payment-refund-api/main/specs/payment-refund-api-openapi.yaml
+          environments-json: '["prod","staging"]'
+          env-runtime-urls-json: '{"prod":"https://api.payments.example.com/v2","staging":"https://api-uat.payments.example.com/v2"}'
+          governance-mapping-json: '{"payments":"Payments Engineering"}'
+          generate-ci-workflow: 'false'
+          postman-api-key: ${{ secrets.POSTMAN_API_KEY }}
+          postman-access-token: ${{ secrets.POSTMAN_ACCESS_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          gh-fallback-token: ${{ secrets.GH_FALLBACK_TOKEN }}
