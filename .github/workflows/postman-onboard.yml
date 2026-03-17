@@ -1,31 +1,136 @@
+# Display name shown in the GitHub Actions tab UI.
+# This is what you click on to trigger the workflow manually.
 name: Postman API Onboarding — Payment Refund Service
 
+# Trigger: workflow_dispatch means this only runs when manually triggered
+# from the GitHub Actions tab (Actions → select workflow → Run workflow).
+# A production setup would also add:
+#   push:
+#     branches: [main]
+#     paths:
+#       - 'specs/**'
+# ...so it re-runs automatically whenever the spec file changes.
 on:
   workflow_dispatch:
 
+# Permissions granted to the GITHUB_TOKEN that GitHub auto-generates for each run.
+# - actions: write  → allows the action to read and write GitHub repo variables
+#                     (POSTMAN_WORKSPACE_ID, POSTMAN_SPEC_UID, etc. for idempotency)
+# - contents: write → allows the action to commit files back to the repo
+#                     (postman/collections/ YAML, .postman/ config files)
+# NOTE: 'variables: write' is NOT a valid GitHub Actions permissions scope —
+# that was a mistake caught and fixed during this exercise. Variable writes
+# are handled by the gh-fallback-token PAT, not the workflow permissions block.
 permissions:
   actions: write
   contents: write
 
 jobs:
   onboard:
+    # The runner environment. ubuntu-latest is standard for CI jobs.
+    # The Postman action has no platform-specific dependencies.
     runs-on: ubuntu-latest
+
     steps:
+      # Step 1: Check out the repo so the spec file is available on disk
+      # AND so GitHub repo variables can be written back at the end of the run.
+      # The spec-url input below fetches the spec from raw.githubusercontent.com,
+      # but checkout is still required for the repo-sync action to commit artifacts.
       - uses: actions/checkout@v4
 
+      # Step 2: The core onboarding action.
+      # postman-api-onboarding-action@v0 is a composite action maintained by
+      # the Postman CS engineering team (postman-cs org on GitHub).
+      # It internally chains two sub-actions in sequence:
+      #   1. postman-bootstrap-action@v0   → creates all Postman assets
+      #   2. postman-repo-sync-action@v0   → exports artifacts back to this repo
+      # You call only this one action; it wires the outputs of bootstrap into
+      # repo-sync automatically — no manual output passing needed.
       - name: Onboard to Postman
         uses: postman-cs/postman-api-onboarding-action@v0
         with:
+
+          # Human-readable name for this service. Used in:
+          # - Postman workspace name (e.g. "PAY-payment-refund-api")
+          # - GitHub repo variable prefixes written after the run
+          # Convention: kebab-case, matches the GitHub repo name exactly.
           project-name: payment-refund-api
+
+          # Business domain this service belongs to.
+          # Used for governance group routing — maps to the team in Postman
+          # that owns this workspace (see governance-mapping-json below).
           domain: payments
+
+          # Short uppercase prefix for workspace naming.
+          # The bootstrap action creates the Postman workspace as:
+          #   "<domain-code>-<project-name>" → e.g. "PAY-payment-refund-api"
           domain-code: PAY
+
+          # Email address to invite into the created Postman workspace.
+          # This is the Postman user who will receive workspace membership.
+          # In a real engagement, this would be the DevOps lead or team DL.
           requester-email: honeymir805@gmail.com
+
+          # Publicly fetchable URL to the raw OpenAPI spec.
+          # MUST be a raw.githubusercontent.com URL (not the GitHub UI HTML page).
+          # MUST be pushed to this repo BEFORE the workflow is triggered —
+          # the runner fetches this URL at build time; a 404 here fails the run.
           spec-url: https://raw.githubusercontent.com/abdulmir718/payment-refund-api/main/specs/payment-refund-api-openapi.yaml
+
+          # JSON array of environment tier names to create in Postman.
+          # The repo-sync action creates one Postman environment per slug.
+          # "prod" and "staging" match the two server entries in the OpenAPI spec
+          # (the spec defines prod and UAT/staging server URLs).
           environments-json: '["prod","staging"]'
+
+          # JSON object mapping each environment slug to its base URL.
+          # These become the `baseUrl` variable in each Postman environment.
+          # Values here are placeholder example.com domains — in a real engagement
+          # these would be the actual API Gateway invoke URLs from the customer's AWS account.
+          # Using placeholder URLs is intentional for the exercise; the smoke monitor
+          # will fire ENOTFOUND alerts (proving the monitoring loop works) but won't
+          # affect the onboarding workflow itself.
           env-runtime-urls-json: '{"prod":"https://api.payments.example.com/v2","staging":"https://api-uat.payments.example.com/v2"}'
+
+          # Maps a domain slug to the Postman governance group name that owns it.
+          # The bootstrap action assigns the workspace to this group (requires
+          # a valid POSTMAN_ACCESS_TOKEN — silently skipped if the token is missing/expired).
+          # In a real engagement this maps to the customer's actual Postman team structure.
           governance-mapping-json: '{"payments":"Payments Engineering"}'
+
+          # Explicitly disable auto-generation of a CI workflow file.
+          # The repo-sync action can optionally generate a .github/workflows/ci.yml
+          # into this repo (for running collections on push). We don't want that
+          # for the exercise — we already have the onboarding workflow and don't
+          # need a generated CI file layered on top of it.
           generate-ci-workflow: 'false'
+
+          # Long-lived Postman API key (PMAK). Used by bootstrap to call Postman APIs:
+          # create workspace, upload spec, generate collections, etc.
+          # Generated from Postman account settings. Does not expire.
+          # Stored as a GitHub Actions secret (Settings → Secrets → Actions).
           postman-api-key: ${{ secrets.POSTMAN_API_KEY }}
+
+          # Short-lived Postman session token. Required for:
+          # - Bifrost: linking this GitHub repo to the Postman workspace
+          # - Governance: assigning the workspace to "Payments Engineering"
+          # - System env associations
+          # WITHOUT this token, those three features silently skip (not fail).
+          # Extract via: cat ~/.postman/postmanrc | jq -r '.login._profiles[].accessToken'
+          # EXPIRES — must be refreshed before each workflow trigger.
           postman-access-token: ${{ secrets.POSTMAN_ACCESS_TOKEN }}
+
+          # Auto-generated GitHub token for this workflow run.
+          # Used by the bootstrap action for writing GitHub repo variables
+          # (POSTMAN_WORKSPACE_ID, POSTMAN_SPEC_UID, collection UIDs).
+          # These variables enable idempotent reruns — on rerun the action reads
+          # them and targets existing assets instead of creating duplicates.
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+          # GitHub Personal Access Token (PAT) with 'repo' and 'workflow' scopes.
+          # Needed because GITHUB_TOKEN is blocked by GitHub security policy from
+          # writing to .github/workflows/ files. The repo-sync action uses this
+          # token when committing the postman/collections/ export and .postman/ files.
+          # In practice: even without a CI workflow being generated, the fallback
+          # token is still used for the artifact commit to avoid the GITHUB_TOKEN restriction.
           gh-fallback-token: ${{ secrets.GH_FALLBACK_TOKEN }}
